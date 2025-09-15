@@ -3,24 +3,35 @@ import Button from '../../components/Button';
 import Toggle from '../../components/Toggle';
 import { StorageManager } from '../../utils/storage';
 import { formatDuration } from '../../utils/helpers';
-import type { FocusMode, Settings } from '../../types';
+import type { FocusMode, Settings, PomodoroSession } from '../../types';
 
 const Popup: React.FC = () => {
   const [focusModes, setFocusModes] = useState<FocusMode[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [todayTime, setTodayTime] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
+  const [currentPomodoro, setCurrentPomodoro] = useState<PomodoroSession | null>(null);
+  const [pomodoroTimeLeft, setPomodoroTimeLeft] = useState<number>(0);
 
   useEffect(() => {
     loadData();
+    
+    // Set up real-time updates
+    const intervalId = setInterval(() => {
+      loadData(); // Reload data every second for real-time updates
+      checkPomodoroStatus();
+    }, 1000);
+
+    return () => clearInterval(intervalId);
   }, []);
 
   const loadData = async () => {
     try {
-      const [modes, appSettings, siteLog] = await Promise.all([
+      const [modes, appSettings, siteLog, sessions] = await Promise.all([
         StorageManager.getFocusModes(),
         StorageManager.getSettings(),
-        StorageManager.getSiteLog()
+        StorageManager.getSiteLog(),
+        StorageManager.getPomodoroSessions()
       ]);
 
       setFocusModes(modes);
@@ -28,11 +39,38 @@ const Popup: React.FC = () => {
 
       const today = new Date().toISOString().split('T')[0];
       setTodayTime(siteLog[today] || {});
+      
+      // Check for active Pomodoro session
+      const activeSession = sessions.find(s => !s.completed);
+      setCurrentPomodoro(activeSession || null);
     } catch (error) {
       console.error('Error loading popup data:', error);
     } finally {
       setIsLoading(false);
     }
+  };
+
+  const checkPomodoroStatus = async () => {
+    if (currentPomodoro && !currentPomodoro.completed) {
+      const startTime = new Date(currentPomodoro.startTime).getTime();
+      const elapsed = Date.now() - startTime;
+      const totalDuration = currentPomodoro.duration * 60 * 1000; // Convert minutes to milliseconds
+      const remaining = Math.max(0, totalDuration - elapsed);
+      
+      setPomodoroTimeLeft(Math.floor(remaining / 1000)); // Convert to seconds
+      
+      // Check if Pomodoro has ended
+      if (remaining === 0) {
+        setCurrentPomodoro(null);
+        setPomodoroTimeLeft(0);
+      }
+    }
+  };
+
+  const formatPomodoroTime = (seconds: number): string => {
+    const minutes = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
   };
 
   const toggleFocusMode = async (modeId: string) => {
@@ -52,8 +90,23 @@ const Popup: React.FC = () => {
   };
 
   const startPomodoro = async () => {
-    chrome.runtime.sendMessage({ type: 'START_POMODORO' });
-    window.close();
+    try {
+      // Send message and wait for response before closing
+      chrome.runtime.sendMessage({ type: 'START_POMODORO' }, (response) => {
+        if (response?.success) {
+          console.log('Pomodoro started successfully');
+          // Close popup after successful start
+          setTimeout(() => {
+            window.close();
+          }, 100);
+        } else {
+          console.error('Failed to start Pomodoro:', response?.error);
+          // You could show an error message to the user here
+        }
+      });
+    } catch (error) {
+      console.error('Error starting Pomodoro:', error);
+    }
   };
 
   const openOptions = () => {
@@ -98,6 +151,28 @@ const Popup: React.FC = () => {
         </p>
       </div>
 
+      {/* Pomodoro Timer Display */}
+      {currentPomodoro && pomodoroTimeLeft > 0 && (
+        <div className="bg-orange-50 border-b border-orange-200 p-4">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center space-x-2">
+              <span className="text-2xl">🍅</span>
+              <div>
+                <p className="text-sm font-medium text-orange-900">
+                  Pomodoro in Progress
+                </p>
+                <p className="text-xs text-orange-700">
+                  {currentPomodoro.type === 'focus' ? 'Focus Session' : 'Break Time'}
+                </p>
+              </div>
+            </div>
+            <div className="text-2xl font-mono font-bold text-orange-900">
+              {formatPomodoroTime(pomodoroTimeLeft)}
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Focus Mode Status */}
       <div className="p-4 border-b border-gray-200">
         <div className="flex items-center justify-between mb-3">
@@ -141,8 +216,9 @@ const Popup: React.FC = () => {
             size="sm"
             onClick={startPomodoro}
             className="text-xs"
+            disabled={currentPomodoro !== null}
           >
-            🍅 Start Pomodoro
+            {currentPomodoro ? '⏸ Pomodoro Active' : '🍅 Start Pomodoro'}
           </Button>
           <Button
             variant="secondary"

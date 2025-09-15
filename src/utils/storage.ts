@@ -131,6 +131,14 @@ export class StorageManager {
   static async clearCurrentSession(): Promise<void> {
     await chrome.storage.local.remove('currentSession');
   }
+
+  static async getSavedUrls(): Promise<any[]> {
+    return (await this.get<any[]>('savedUrls')) || [];
+  }
+
+  static async setSavedUrls(urls: any[]): Promise<void> {
+    await this.set('savedUrls', urls);
+  }
 }
 
 export default StorageManager;

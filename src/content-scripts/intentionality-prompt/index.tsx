@@ -8,13 +8,20 @@ const urlParams = new URLSearchParams(window.location.search);
 const originalUrl = urlParams.get('url') || '';
 const domain = urlParams.get('domain') || '';
 
-const handleProceed = () => {
+const handleProceed = async () => {
   // Allow site temporarily and redirect
   chrome.runtime.sendMessage({
     type: 'ALLOW_SITE_TEMPORARILY',
     domain: domain
-  }, () => {
-    window.location.href = originalUrl;
+  }, (response) => {
+    if (response?.success && response?.allowed) {
+      // Wait a bit to ensure the temporary allow is registered
+      setTimeout(() => {
+        window.location.href = originalUrl;
+      }, 100);
+    } else {
+      console.error('Failed to allow site temporarily', response);
+    }
   });
 };
 
