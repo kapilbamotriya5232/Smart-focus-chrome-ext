@@ -380,14 +380,19 @@ const Popup: React.FC = () => {
 
       {/* Footer */}
       <div className="bg-gray-50 px-4 py-3">
-        <Button
-          variant="ghost"
-          size="sm"
-          onClick={openOptions}
-          className="text-xs"
-        >
-          ⚙️ Settings
-        </Button>
+        <div className="flex items-center justify-between">
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={openOptions}
+            className="text-xs"
+          >
+            ⚙️ Settings
+          </Button>
+          <p className="text-xs text-gray-400">
+            © 2025 • by Kapil B.
+          </p>
+        </div>
       </div>
     </div>
   );

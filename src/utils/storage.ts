@@ -1,4 +1,4 @@
-import type { Settings, FocusMode, SiteLog, ViewLaterItem, PomodoroSession, SiteCategory } from '../types';
+import type { Settings, FocusMode, SiteLog, ViewLaterItem, PomodoroSession, SiteCategory, YouTubeVideoLog } from '../types';
 
 const DEFAULT_SETTINGS: Settings = {
   pomodoro: {
@@ -159,6 +159,64 @@ export class StorageManager {
 
   static async setSavedUrls(urls: any[]): Promise<void> {
     await this.set('savedUrls', urls);
+  }
+
+  static async getYouTubeLog(): Promise<YouTubeVideoLog> {
+    return (await this.get<YouTubeVideoLog>('youtubeLog')) || {};
+  }
+
+  static async setYouTubeLog(log: YouTubeVideoLog): Promise<void> {
+    await this.set('youtubeLog', log);
+  }
+
+  static async addYouTubeVideoEntry(videoData: {
+    videoId: string;
+    title: string;
+    channel: string;
+    duration: number;
+    watchTime: number;
+    completionPercentage: number;
+    timestamp: number;
+    isShort: boolean;
+  }): Promise<void> {
+    const youtubeLog = await this.getYouTubeLog();
+    const today = new Date().toISOString().split('T')[0];
+    
+    if (!youtubeLog[today]) {
+      youtubeLog[today] = {};
+    }
+    
+    const existingEntry = youtubeLog[today][videoData.videoId];
+    
+    if (existingEntry) {
+      // Update existing entry
+      existingEntry.totalWatchTime = videoData.watchTime;
+      existingEntry.completionPercentage = videoData.completionPercentage;
+      existingEntry.lastWatched = videoData.timestamp;
+      
+      // Update title/channel if they were unknown before
+      if (existingEntry.title === 'Unknown Title' && videoData.title !== 'Unknown Title') {
+        existingEntry.title = videoData.title;
+      }
+      if (existingEntry.channel === 'Unknown Channel' && videoData.channel !== 'Unknown Channel') {
+        existingEntry.channel = videoData.channel;
+      }
+    } else {
+      // Create new entry
+      youtubeLog[today][videoData.videoId] = {
+        videoId: videoData.videoId,
+        title: videoData.title,
+        channel: videoData.channel,
+        duration: videoData.duration,
+        sessions: [],
+        totalWatchTime: videoData.watchTime,
+        completionPercentage: videoData.completionPercentage,
+        lastWatched: videoData.timestamp,
+        isShort: videoData.isShort
+      };
+    }
+    
+    await this.setYouTubeLog(youtubeLog);
   }
 }
 

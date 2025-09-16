@@ -17,14 +17,10 @@ export default defineConfig({
         'intentionality-prompt': resolve(__dirname, 'intentionality-prompt.html'),
         background: resolve(__dirname, 'src/background/index.ts'),
         'content-script': resolve(__dirname, 'src/content-scripts/index.ts'),
+        'youtube-tracker': resolve(__dirname, 'src/content-scripts/youtube-tracker.ts'),
       },
       output: {
-        entryFileNames: (chunk) => {
-          if (chunk.name === 'background') {
-            return 'background.js'
-          }
-          return '[name].js'
-        },
+        entryFileNames: '[name].js',
         chunkFileNames: '[name].js',
         assetFileNames: '[name].[ext]'
       }

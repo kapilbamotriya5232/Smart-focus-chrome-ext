@@ -97,3 +97,27 @@ export interface TimeEntry {
   timestamp: number;
   category?: string;
 }
+
+export interface YouTubeVideoSession {
+  startTime: number;
+  endTime: number;
+  watchedSeconds: number;
+}
+
+export interface YouTubeVideoEntry {
+  videoId: string;
+  title: string;
+  channel: string;
+  duration: number; // total video duration in seconds
+  sessions: YouTubeVideoSession[];
+  totalWatchTime: number; // cumulative watch time in seconds
+  completionPercentage: number;
+  lastWatched: number; // timestamp
+  isShort: boolean;
+}
+
+export interface YouTubeVideoLog {
+  [date: string]: {
+    [videoId: string]: YouTubeVideoEntry;
+  };
+}

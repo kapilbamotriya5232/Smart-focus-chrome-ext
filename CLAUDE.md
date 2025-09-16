@@ -9,7 +9,8 @@ Smart Focus Companion is a Chrome extension built with React + TypeScript + Vite
 - **Focus Modes**: Allow/blocklist functionality for controlling site access
 - **Intentionality Prompts**: When blocked sites are accessed, users must provide a reason to continue
 - **Time Tracking**: Automatic tracking of time spent on different domains with categorization
-- **Analytics Dashboard**: Visual insights into browsing habits with customizable categories
+- **YouTube Tracking**: Detailed tracking of YouTube video watching including completion percentage, watch sessions, and channel analytics
+- **Analytics Dashboard**: Visual insights into browsing habits with customizable categories and YouTube-specific analytics
 
 ## Development Commands
 
@@ -46,8 +47,10 @@ npm run preview      # Preview built extension
 
 #### Storage Management (`src/utils/storage.ts`)
 - Centralized Chrome storage API wrapper
-- Manages: time logs, focus modes, site categories, settings, saved URLs
-- Data format: `siteLog[date][domain] = seconds`
+- Manages: time logs, YouTube logs, focus modes, site categories, settings, saved URLs
+- Data formats:
+  - Site logs: `siteLog[date][domain] = seconds`
+  - YouTube logs: `youtubeLog[date][videoId] = YouTubeVideoEntry`
 - Categories: Work, Education, Social Media, Entertainment, Shopping, News (all customizable)
 
 #### Logging System (`src/utils/logger.ts`)
@@ -71,10 +74,21 @@ The Vite build creates multiple entry points for different extension interfaces:
 
 ### Time Tracking System
 - **Dual tracking**: Background service tracks active tabs + content scripts report visibility changes
+- **Enhanced visibility tracking**: Handles page visibility API, fullscreen changes, and window focus/blur events
+- **Periodic reporting**: Sends time data every 30 seconds to prevent data loss
 - **Validation**: Duration must be >5 seconds and <24 hours
 - **Deduplication**: Prevents multiple time entries from overlapping sources
 - **Pause detection**: Stops tracking when browser loses focus or goes idle
 - **Domain Normalization**: Automatically strips 'www.' prefix to treat www and non-www domains as identical
+
+### YouTube Tracking System (`src/content-scripts/youtube-tracker.ts`)
+- **Video detection**: Automatically detects YouTube video pages including regular videos and Shorts
+- **Metadata extraction**: Captures video title, channel name, duration, and video ID
+- **Session tracking**: Tracks individual watch sessions with play/pause/seek handling
+- **Completion percentage**: Calculates how much of each video was watched
+- **SPA navigation**: Handles YouTube's single-page application navigation
+- **Data aggregation**: Groups videos by date and aggregates watch time across sessions
+- **Error resilience**: Handles extension context invalidation gracefully
 
 ## Important Implementation Details
 
@@ -89,6 +103,7 @@ The background service handles these message types:
 - `START_POMODORO`: (Commented out - feature disabled)
 - `LOG_INTENTIONAL_ACCESS`: Records user decisions
 - `TRACK_TIME`: Accepts time data from content scripts
+- `YOUTUBE_VIDEO_EVENT`: Processes YouTube video tracking data from youtube-tracker content script
 
 ### Development vs Production Logging
 Debug logs are only stored in development mode. The logger checks for development environment to avoid storage bloat in production.
@@ -104,14 +119,25 @@ Required permissions: storage, activeTab, tabs, alarms, idle, notifications, dec
 - **General Settings Tab**: Removed from options page - settings now only contains Focus Modes and Site Categories
 - **Productivity Goal Display**: Removed goal display from popup footer
 
-#### Current Features
+#### Current Features (January 2025)
 - **Date Selector in Dashboard**: Custom date picker allows viewing analytics for specific dates
+- **Refresh Button**: Manual data refresh button in dashboard header
 - **Editable Categories**: Full CRUD operations for site categories in settings
+- **YouTube Analytics Tab**:
+  - Separate tab in dashboard for YouTube-specific analytics
+  - Shows total videos watched, watch time, and average completion percentage
+  - Lists most watched videos with clickable links to YouTube
+  - Displays top channels by watch time
+  - Distinguishes between regular videos and Shorts
 - **Improved Dashboard**:
   - Only 3 stat cards: Total Time, Most Time Spent On, Focus Mode Time
   - Removed top sites graph, kept only detailed breakdown list
   - Daily trend chart only shows on weekly/monthly views
   - "No data available for this date" message for empty dates
+- **Enhanced Time Tracking**:
+  - Handles fullscreen mode properly (especially important for video sites)
+  - Tracks time during page visibility changes
+  - Periodic data synchronization every 30 seconds
 - **Domain Normalization**: Treats www and non-www domains as identical (e.g., instagram.com and www.instagram.com are tracked together)
 - **Smart Domain Truncation**: Long domain names in popup are truncated at 20 characters with ellipsis for better UI
 

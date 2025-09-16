@@ -17,6 +17,7 @@ import { StorageManager } from '../../utils/storage';
 import { formatDuration, getMotivationalMessage } from '../../utils/helpers';
 import type { SiteLog, SiteCategory, FocusMode } from '../../types';
 import Button from '../../components/Button';
+import YouTubeSection from './YouTubeSection';
 
 const Dashboard: React.FC = () => {
   const [siteLog, setSiteLog] = useState<SiteLog>({});
@@ -24,7 +25,9 @@ const Dashboard: React.FC = () => {
   const [_focusModes, setFocusModes] = useState<FocusMode[]>([]);
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'week' | 'month' | 'custom'>('today');
   const [selectedDate, setSelectedDate] = useState<string>(format(new Date(), 'yyyy-MM-dd'));
+  const [activeTab, setActiveTab] = useState<'general' | 'youtube'>('general');
   const [isLoading, setIsLoading] = useState(true);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   useEffect(() => {
     loadDashboardData();
@@ -45,6 +48,19 @@ const Dashboard: React.FC = () => {
       console.error('Error loading dashboard data:', error);
     } finally {
       setIsLoading(false);
+    }
+  };
+
+  const handleRefresh = async () => {
+    setIsRefreshing(true);
+    try {
+      await loadDashboardData();
+      // Force re-render of YouTube section by changing key
+      setActiveTab(prev => prev);
+    } catch (error) {
+      console.error('Error refreshing dashboard:', error);
+    } finally {
+      setIsRefreshing(false);
     }
   };
 
@@ -198,26 +214,54 @@ const Dashboard: React.FC = () => {
               </div>
               
               <div className="flex items-center space-x-2">
-                {(['today', 'week', 'month'] as const).map(period => (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={handleRefresh}
+                  disabled={isRefreshing}
+                  className="mr-2"
+                  title="Refresh data"
+                >
+                  {isRefreshing ? '⟳' : '↻'} Refresh
+                </Button>
+                <div className="flex items-center space-x-2">
+                  {(['today', 'week', 'month'] as const).map(period => (
+                    <Button
+                      key={period}
+                      variant={selectedPeriod === period ? 'primary' : 'ghost'}
+                      size="sm"
+                      onClick={() => setSelectedPeriod(period)}
+                    >
+                      {period.charAt(0).toUpperCase() + period.slice(1)}
+                    </Button>
+                  ))}
+                  <input
+                    type="date"
+                    value={selectedDate}
+                    onChange={(e) => {
+                      setSelectedDate(e.target.value);
+                      setSelectedPeriod('custom');
+                    }}
+                    className="px-3 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
+                    max={format(new Date(), 'yyyy-MM-dd')}
+                  />
+                </div>
+                <div className="flex items-center space-x-2 ml-4">
                   <Button
-                    key={period}
-                    variant={selectedPeriod === period ? 'primary' : 'ghost'}
+                    variant={activeTab === 'general' ? 'primary' : 'ghost'}
                     size="sm"
-                    onClick={() => setSelectedPeriod(period)}
+                    onClick={() => setActiveTab('general')}
                   >
-                    {period.charAt(0).toUpperCase() + period.slice(1)}
+                    General
                   </Button>
-                ))}
-                <input
-                  type="date"
-                  value={selectedDate}
-                  onChange={(e) => {
-                    setSelectedDate(e.target.value);
-                    setSelectedPeriod('custom');
-                  }}
-                  className="px-3 py-1 text-sm border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-primary-500"
-                  max={format(new Date(), 'yyyy-MM-dd')}
-                />
+                  <Button
+                    variant={activeTab === 'youtube' ? 'primary' : 'ghost'}
+                    size="sm"
+                    onClick={() => setActiveTab('youtube')}
+                  >
+                    YouTube
+                  </Button>
+                </div>
               </div>
             </div>
           </div>
@@ -225,8 +269,10 @@ const Dashboard: React.FC = () => {
       </div>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
-        {/* Stats Cards - Only 3 cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
+        {activeTab === 'general' ? (
+          <>
+            {/* Stats Cards - Only 3 cards */}
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6 mb-8">
           <div className="bg-white rounded-lg shadow p-6">
             <div className="flex items-center">
               <div className="p-2 bg-primary-100 rounded-md">
@@ -411,6 +457,23 @@ const Dashboard: React.FC = () => {
               {selectedPeriod === 'custom' ? 'No data available for this date' : 'No site data available for selected period'}
             </div>
           )}
+        </div>
+          </>
+        ) : (
+          <YouTubeSection 
+            key={`youtube-${isRefreshing}`}
+            selectedPeriod={selectedPeriod} 
+            selectedDate={selectedDate} 
+          />
+        )}
+      </div>
+
+      {/* Footer */}
+      <div className="mt-12 pt-6 border-t border-gray-100">
+        <div className="pb-4">
+          <p className="text-center text-xs text-gray-400">
+            © 2025 Smart Focus Companion • Developed by Kapil Bamotriya
+          </p>
         </div>
       </div>
     </div>

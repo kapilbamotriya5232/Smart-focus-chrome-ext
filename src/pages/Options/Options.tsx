@@ -322,6 +322,15 @@ const Options: React.FC = () => {
         </div>
       </div>
 
+      {/* Footer */}
+      <div className="mt-12 pt-6 border-t border-gray-200">
+        <div className="max-w-4xl mx-auto px-4 pb-4">
+          <p className="text-center text-xs text-gray-400">
+            © 2025 Smart Focus Companion • Developed by Kapil Bamotriya
+          </p>
+        </div>
+      </div>
+
       {/* Focus Mode Modal */}
       <FocusModeModal
         isOpen={showModeModal}

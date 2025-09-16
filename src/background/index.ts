@@ -498,6 +498,18 @@ class BackgroundService {
           sendResponse({ success: true });
           break;
           
+        case 'YOUTUBE_VIDEO_EVENT':
+          // Handle YouTube video tracking
+          if (message.data) {
+            await StorageManager.addYouTubeVideoEntry(message.data);
+            logger.debug('YouTubeTracking', 'YouTube video data received', { 
+              videoId: message.data.videoId,
+              watchTime: message.data.watchTime 
+            });
+          }
+          sendResponse({ success: true });
+          break;
+          
         default:
           logger.warn('MessageHandler', 'Unknown message type', { type: message.type });
           sendResponse({ error: 'Unknown message type' });

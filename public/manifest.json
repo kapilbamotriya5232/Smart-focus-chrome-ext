@@ -34,6 +34,11 @@
       "matches": ["<all_urls>"],
       "js": ["content-script.js"],
       "run_at": "document_start"
+    },
+    {
+      "matches": ["*://*.youtube.com/*"],
+      "js": ["youtube-tracker.js"],
+      "run_at": "document_idle"
     }
   ],
   "web_accessible_resources": [
