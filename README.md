@@ -129,11 +129,6 @@ Organize your browsing:
 - Choose from preset categories or create custom ones
 - Categories include: Work, Education, Entertainment, Social Media, News, Shopping, etc.
 
-#### ⚡ Keyboard Shortcuts
-Default shortcuts (customizable in Chrome settings):
-- `Ctrl+Shift+F` / `Cmd+Shift+F` - Toggle focus mode
-- `Ctrl+Shift+P` / `Cmd+Shift+P` - Start Pomodoro timer
-
 ### Advanced Settings
 
 Access the Options page for advanced configuration:
@@ -178,16 +173,6 @@ Access the Options page for advanced configuration:
    - Navigate to Data & Privacy
    - Clear cache and restart
 
-### Common Issues
-
-| Issue | Solution |
-|-------|----------|
-| Time not tracking | Ensure the extension has "all sites" permission |
-| Focus mode not blocking | Check if sites are correctly added to block list |
-| Dashboard not loading | Clear browser cache and reload |
-| Keyboard shortcuts not working | Check for conflicts in `chrome://extensions/shortcuts` |
-
----
 
 ## 🛠️ Development
 
