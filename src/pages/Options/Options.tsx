@@ -11,9 +11,11 @@ const Options: React.FC = () => {
   const [settings, setSettings] = useState<Settings | null>(null);
   const [focusModes, setFocusModes] = useState<FocusMode[]>([]);
   const [siteCategories, setSiteCategories] = useState<SiteCategory[]>([]);
-  const [activeTab, setActiveTab] = useState<'general' | 'focus' | 'categories'>('general');
+  const [activeTab, setActiveTab] = useState<'focus' | 'categories'>('focus');
   const [showModeModal, setShowModeModal] = useState(false);
   const [editingMode, setEditingMode] = useState<FocusMode | null>(null);
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [editingCategory, setEditingCategory] = useState<SiteCategory | null>(null);
   const [isLoading, setIsLoading] = useState(true);
 
   useEffect(() => {
@@ -38,31 +40,32 @@ const Options: React.FC = () => {
     }
   };
 
-  const handleSettingsChange = async (key: keyof Settings, value: any) => {
-    if (!settings) return;
+  // These functions are kept for potential future use
+  // const handleSettingsChange = async (key: keyof Settings, value: any) => {
+  //   if (!settings) return;
     
-    const newSettings = { ...settings, [key]: value };
-    setSettings(newSettings);
-    await StorageManager.setSettings({ [key]: value });
-  };
+  //   const newSettings = { ...settings, [key]: value };
+  //   setSettings(newSettings);
+  //   await StorageManager.setSettings({ [key]: value });
+  // };
 
-  const handleNestedSettingsChange = async (
-    parentKey: keyof Settings,
-    childKey: string,
-    value: any
-  ) => {
-    if (!settings) return;
+  // const handleNestedSettingsChange = async (
+  //   parentKey: keyof Settings,
+  //   childKey: string,
+  //   value: any
+  // ) => {
+  //   if (!settings) return;
     
-    const newSettings = {
-      ...settings,
-      [parentKey]: {
-        ...(settings[parentKey] as any),
-        [childKey]: value
-      }
-    };
-    setSettings(newSettings);
-    await StorageManager.setSettings({ [parentKey]: newSettings[parentKey] });
-  };
+  //   const newSettings = {
+  //     ...settings,
+  //     [parentKey]: {
+  //       ...(settings[parentKey] as any),
+  //       [childKey]: value
+  //     }
+  //   };
+  //   setSettings(newSettings);
+  //   await StorageManager.setSettings({ [parentKey]: newSettings[parentKey] });
+  // };
 
   const saveFocusMode = async (mode: Partial<FocusMode>) => {
     let updatedModes;
@@ -100,6 +103,42 @@ const Options: React.FC = () => {
     setShowModeModal(true);
   };
 
+  const openCategoryModal = (category?: SiteCategory) => {
+    setEditingCategory(category || null);
+    setShowCategoryModal(true);
+  };
+
+  const saveSiteCategory = async (category: Partial<SiteCategory>) => {
+    let updatedCategories;
+    
+    if (editingCategory) {
+      updatedCategories = siteCategories.map(c => 
+        c.id === editingCategory.id ? { ...editingCategory, ...category } : c
+      );
+    } else {
+      const newCategory: SiteCategory = {
+        id: generateId(),
+        name: category.name || 'New Category',
+        color: category.color || '#' + Math.floor(Math.random()*16777215).toString(16),
+        domains: category.domains || [],
+        isProductive: category.isProductive || false,
+        ...category
+      };
+      updatedCategories = [...siteCategories, newCategory];
+    }
+    
+    setSiteCategories(updatedCategories);
+    await StorageManager.setSiteCategories(updatedCategories);
+    setShowCategoryModal(false);
+    setEditingCategory(null);
+  };
+
+  const deleteSiteCategory = async (categoryId: string) => {
+    const updatedCategories = siteCategories.filter(c => c.id !== categoryId);
+    setSiteCategories(updatedCategories);
+    await StorageManager.setSiteCategories(updatedCategories);
+  };
+
   if (isLoading || !settings) {
     return (
       <div className="min-h-screen bg-gray-50 flex items-center justify-center">
@@ -128,7 +167,6 @@ const Options: React.FC = () => {
           <div className="w-64">
             <nav className="space-y-1">
               {[
-                { key: 'general', label: 'General', icon: '⚙️' },
                 { key: 'focus', label: 'Focus Modes', icon: '🎯' },
                 { key: 'categories', label: 'Site Categories', icon: '📊' }
               ].map(({ key, label, icon }) => (
@@ -150,82 +188,6 @@ const Options: React.FC = () => {
 
           {/* Main Content */}
           <div className="flex-1 bg-white rounded-lg shadow p-6">
-            {activeTab === 'general' && (
-              <div className="space-y-6">
-                <h2 className="text-lg font-medium text-gray-900">General Settings</h2>
-                
-                {/* Pomodoro Settings */}
-                <div>
-                  <h3 className="text-md font-medium text-gray-700 mb-4">Pomodoro Timer</h3>
-                  <div className="grid grid-cols-2 gap-4">
-                    <Input
-                      label="Focus Duration (minutes)"
-                      type="number"
-                      min="1"
-                      max="120"
-                      value={settings.pomodoro.focusMinutes}
-                      onChange={(e) => handleNestedSettingsChange('pomodoro', 'focusMinutes', parseInt(e.target.value))}
-                    />
-                    <Input
-                      label="Break Duration (minutes)"
-                      type="number"
-                      min="1"
-                      max="30"
-                      value={settings.pomodoro.breakMinutes}
-                      onChange={(e) => handleNestedSettingsChange('pomodoro', 'breakMinutes', parseInt(e.target.value))}
-                    />
-                    <Input
-                      label="Long Break Duration (minutes)"
-                      type="number"
-                      min="1"
-                      max="60"
-                      value={settings.pomodoro.longBreakMinutes}
-                      onChange={(e) => handleNestedSettingsChange('pomodoro', 'longBreakMinutes', parseInt(e.target.value))}
-                    />
-                    <Input
-                      label="Long Break Interval"
-                      type="number"
-                      min="1"
-                      max="10"
-                      value={settings.pomodoro.longBreakInterval}
-                      onChange={(e) => handleNestedSettingsChange('pomodoro', 'longBreakInterval', parseInt(e.target.value))}
-                    />
-                  </div>
-                </div>
-
-                {/* Notification Settings */}
-                <div>
-                  <h3 className="text-md font-medium text-gray-700 mb-4">Notifications</h3>
-                  <div className="space-y-3">
-                    <Toggle
-                      label="Sound notifications"
-                      checked={settings.notifications.soundEnabled}
-                      onChange={(checked) => handleNestedSettingsChange('notifications', 'soundEnabled', checked)}
-                    />
-                    <Toggle
-                      label="Desktop notifications"
-                      checked={settings.notifications.desktopEnabled}
-                      onChange={(checked) => handleNestedSettingsChange('notifications', 'desktopEnabled', checked)}
-                    />
-                  </div>
-                </div>
-
-                {/* Productivity Settings */}
-                <div>
-                  <h3 className="text-md font-medium text-gray-700 mb-4">Productivity</h3>
-                  <Input
-                    label="Daily Productivity Target (hours)"
-                    type="number"
-                    min="1"
-                    max="16"
-                    value={settings.productivityTarget}
-                    onChange={(e) => handleSettingsChange('productivityTarget', parseInt(e.target.value))}
-                    helperText="Set your daily focus time goal"
-                  />
-                </div>
-              </div>
-            )}
-
             {activeTab === 'focus' && (
               <div className="space-y-6">
                 <div className="flex justify-between items-center">
@@ -299,10 +261,17 @@ const Options: React.FC = () => {
 
             {activeTab === 'categories' && (
               <div className="space-y-6">
-                <h2 className="text-lg font-medium text-gray-900">Site Categories</h2>
-                <p className="text-sm text-gray-600">
-                  Categorize websites to track your productivity patterns
-                </p>
+                <div className="flex justify-between items-center">
+                  <div>
+                    <h2 className="text-lg font-medium text-gray-900">Site Categories</h2>
+                    <p className="text-sm text-gray-600">
+                      Categorize websites to track your productivity patterns
+                    </p>
+                  </div>
+                  <Button onClick={() => openCategoryModal()}>
+                    Add Category
+                  </Button>
+                </div>
 
                 <div className="space-y-4">
                   {siteCategories.map(category => (
@@ -317,13 +286,32 @@ const Options: React.FC = () => {
                             <h3 className="font-medium text-gray-900">{category.name}</h3>
                             <p className="text-sm text-gray-500">
                               {category.domains.length} domains • 
-                              {category.isProductive ? ' Productive' : ' Non-productive'}
+                              {category.isProductive ? 'Productive' : 'Non-productive'}
                             </p>
+                            {category.domains.length > 0 && (
+                              <p className="text-xs text-gray-400 mt-1">
+                                {category.domains.slice(0, 3).join(', ')}
+                                {category.domains.length > 3 && ` +${category.domains.length - 3} more`}
+                              </p>
+                            )}
                           </div>
                         </div>
-                        <Button variant="ghost" size="sm">
-                          Edit
-                        </Button>
+                        <div className="flex items-center space-x-2">
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openCategoryModal(category)}
+                          >
+                            Edit
+                          </Button>
+                          <Button
+                            variant="danger"
+                            size="sm"
+                            onClick={() => deleteSiteCategory(category.id)}
+                          >
+                            Delete
+                          </Button>
+                        </div>
                       </div>
                     </div>
                   ))}
@@ -343,6 +331,17 @@ const Options: React.FC = () => {
         }}
         onSave={saveFocusMode}
         mode={editingMode}
+      />
+
+      {/* Category Modal */}
+      <CategoryModal
+        isOpen={showCategoryModal}
+        onClose={() => {
+          setShowCategoryModal(false);
+          setEditingCategory(null);
+        }}
+        onSave={saveSiteCategory}
+        category={editingCategory}
       />
     </div>
   );
@@ -488,6 +487,167 @@ const FocusModeModal: React.FC<FocusModeModalProps> = ({
                   <span className="text-sm">{url}</span>
                   <button
                     onClick={() => removeUrl(url)}
+                    className="text-red-500 hover:text-red-700 text-sm"
+                  >
+                    Remove
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+};
+
+// Category Modal Component
+interface CategoryModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSave: (category: Partial<SiteCategory>) => void;
+  category: SiteCategory | null;
+}
+
+const CategoryModal: React.FC<CategoryModalProps> = ({
+  isOpen,
+  onClose,
+  onSave,
+  category
+}) => {
+  const [formData, setFormData] = useState({
+    name: '',
+    color: '#3b82f6',
+    isProductive: false,
+    domains: [] as string[],
+    domainInput: ''
+  });
+
+  useEffect(() => {
+    if (category) {
+      setFormData({
+        name: category.name,
+        color: category.color,
+        isProductive: category.isProductive,
+        domains: [...category.domains],
+        domainInput: ''
+      });
+    } else {
+      setFormData({
+        name: '',
+        color: '#' + Math.floor(Math.random()*16777215).toString(16),
+        isProductive: false,
+        domains: [],
+        domainInput: ''
+      });
+    }
+  }, [category, isOpen]);
+
+  const addDomain = () => {
+    if (formData.domainInput.trim() && !formData.domains.includes(formData.domainInput.trim())) {
+      setFormData(prev => ({
+        ...prev,
+        domains: [...prev.domains, prev.domainInput.trim()],
+        domainInput: ''
+      }));
+    }
+  };
+
+  const removeDomain = (domain: string) => {
+    setFormData(prev => ({
+      ...prev,
+      domains: prev.domains.filter(d => d !== domain)
+    }));
+  };
+
+  const handleSave = () => {
+    if (formData.name.trim()) {
+      onSave({
+        name: formData.name.trim(),
+        color: formData.color,
+        isProductive: formData.isProductive,
+        domains: formData.domains
+      });
+    }
+  };
+
+  return (
+    <Modal
+      isOpen={isOpen}
+      onClose={onClose}
+      title={category ? 'Edit Category' : 'Create Category'}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button onClick={handleSave} disabled={!formData.name.trim()}>
+            {category ? 'Update' : 'Create'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <Input
+          label="Category Name"
+          value={formData.name}
+          onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
+          placeholder="e.g., Work, Education"
+        />
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Color
+          </label>
+          <div className="flex items-center space-x-2">
+            <input
+              type="color"
+              value={formData.color}
+              onChange={(e) => setFormData(prev => ({ ...prev, color: e.target.value }))}
+              className="h-10 w-20"
+            />
+            <Input
+              value={formData.color}
+              onChange={(e) => setFormData(prev => ({ ...prev, color: e.target.value }))}
+              placeholder="#3b82f6"
+              className="flex-1"
+            />
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Productivity Type
+          </label>
+          <Toggle
+            label="Mark as productive category"
+            checked={formData.isProductive}
+            onChange={(checked) => setFormData(prev => ({ ...prev, isProductive: checked }))}
+          />
+        </div>
+
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-2">
+            Domains
+          </label>
+          <div className="flex space-x-2 mb-2">
+            <Input
+              placeholder="example.com"
+              value={formData.domainInput}
+              onChange={(e) => setFormData(prev => ({ ...prev, domainInput: e.target.value }))}
+              onKeyDown={(e) => e.key === 'Enter' && addDomain()}
+            />
+            <Button onClick={addDomain} disabled={!formData.domainInput.trim()}>
+              Add
+            </Button>
+          </div>
+          {formData.domains.length > 0 && (
+            <div className="space-y-1">
+              {formData.domains.map(domain => (
+                <div key={domain} className="flex items-center justify-between bg-gray-50 px-3 py-2 rounded">
+                  <span className="text-sm">{domain}</span>
+                  <button
+                    onClick={() => removeDomain(domain)}
                     className="text-red-500 hover:text-red-700 text-sm"
                   >
                     Remove

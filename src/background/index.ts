@@ -9,6 +9,7 @@ class BackgroundService {
   private currentFocusMode: FocusMode | null = null;
   private temporarilyAllowedDomains: Map<string, number> = new Map(); // domain -> expiry timestamp
   private isTrackingPaused: boolean = false; // Prevent duplicate tracking
+  private redirectedTabs: Set<number> = new Set(); // Track tabs that were redirected to prevent loops
 
   constructor() {
     this.init();
@@ -49,6 +50,12 @@ class BackgroundService {
     chrome.tabs.onUpdated.addListener(async (tabId, changeInfo, tab) => {
       if (changeInfo.status === 'complete' && tab.active) {
         logger.debug('TabListener', 'Tab updated and complete', { tabId, url: tab.url });
+        
+        // Clear the redirected flag when navigating to intentionality prompt
+        if (tab.url?.includes('intentionality-prompt.html')) {
+          this.redirectedTabs.delete(tabId);
+        }
+        
         await this.handleTabChange(tabId);
       }
     });
@@ -66,6 +73,11 @@ class BackgroundService {
         }
       }
     });
+
+    // Clean up redirected tabs when they're closed
+    chrome.tabs.onRemoved.addListener((tabId) => {
+      this.redirectedTabs.delete(tabId);
+    });
   }
 
   private setupAlarmListeners() {
@@ -74,15 +86,18 @@ class BackgroundService {
         case 'save-data':
           this.saveTimeData();
           break;
-        case 'pomodoro-end':
-          this.handlePomodoroEnd();
-          break;
+        // case 'pomodoro-end':
+        //   this.handlePomodoroEnd();
+        //   break;
         case 'focus-session-end':
           this.handleFocusSessionEnd();
           break;
         default:
           if (alarm.name.startsWith('schedule-focus-')) {
             this.handleScheduledFocus(alarm.name);
+          } else if (alarm.name.startsWith('remove-temp-allow-')) {
+            const domain = alarm.name.replace('remove-temp-allow-', '');
+            this.removeTempAllow(domain);
           }
           break;
       }
@@ -95,9 +110,9 @@ class BackgroundService {
         case 'toggle-focus':
           await this.toggleFocusMode();
           break;
-        case 'start-pomodoro':
-          await this.startPomodoro();
-          break;
+        // case 'start-pomodoro':
+        //   await this.startPomodoro();
+        //   break;
       }
     });
   }
@@ -156,9 +171,17 @@ class BackgroundService {
       // Check if site is temporarily allowed
       if (this.isTemporarilyAllowed(domain)) {
         logger.info('FocusMode', 'Site is temporarily allowed', { domain });
+        // Clear the redirected flag since it's allowed now
+        this.redirectedTabs.delete(tabId);
       } else if (this.currentFocusMode && this.shouldBlockSite(domain)) {
-        // Check if site is blocked by current focus mode
+        // Check if we already redirected this tab to prevent loops
+        if (this.redirectedTabs.has(tabId)) {
+          logger.warn('FocusMode', 'Preventing redirect loop for tab', { tabId, domain });
+          return;
+        }
+        
         logger.info('FocusMode', 'Site is blocked, redirecting to prompt', { domain });
+        this.redirectedTabs.add(tabId);
         await this.handleBlockedSite(tab, domain);
         return;
       }
@@ -234,9 +257,12 @@ class BackgroundService {
   }
 
   private async handleBlockedSite(tab: chrome.tabs.Tab, domain: string) {
-    // Redirect to intentionality prompt
+    // Store the original URL in session storage to preserve it completely
+    await chrome.storage.session.set({ [`blocked_url_${tab.id}`]: tab.url });
+    
+    // Redirect to intentionality prompt with simplified parameters
     const promptUrl = chrome.runtime.getURL('intentionality-prompt.html') + 
-      `?url=${encodeURIComponent(tab.url!)}&domain=${encodeURIComponent(domain)}`;
+      `?tabId=${tab.id}&domain=${encodeURIComponent(domain)}`;
     
     await chrome.tabs.update(tab.id!, { url: promptUrl });
   }
@@ -247,44 +273,23 @@ class BackgroundService {
     
     if (activeFocusMode) {
       this.currentFocusMode = activeFocusMode;
-      await this.updateBlockingRules();
+      // Disable declarative rules - we'll use manual checking only
+      await this.clearAllBlockingRules();
     }
   }
 
-  private async updateBlockingRules() {
-    if (!this.currentFocusMode) {
+  private async clearAllBlockingRules() {
+    // Clear all declarative net request rules to prevent conflicts
+    const rules = await chrome.declarativeNetRequest.getDynamicRules();
+    const ruleIds = rules.map(rule => rule.id);
+    
+    if (ruleIds.length > 0) {
       await chrome.declarativeNetRequest.updateDynamicRules({
-        removeRuleIds: await this.getAllRuleIds(),
+        removeRuleIds: ruleIds,
         addRules: []
       });
-      return;
+      logger.info('BlockingRules', 'Cleared all declarative rules', { count: ruleIds.length });
     }
-
-    const rules = this.currentFocusMode.urls.map((url, index) => ({
-      id: index + 1,
-      priority: 1,
-      action: {
-        type: 'redirect' as const,
-        redirect: {
-          url: chrome.runtime.getURL('intentionality-prompt.html') + 
-            `?blocked=${encodeURIComponent(url)}`
-        }
-      },
-      condition: {
-        urlFilter: `*://*.${url}/*`,
-        resourceTypes: ['main_frame' as const]
-      }
-    }));
-
-    await chrome.declarativeNetRequest.updateDynamicRules({
-      removeRuleIds: await this.getAllRuleIds(),
-      addRules: rules
-    });
-  }
-
-  private async getAllRuleIds(): Promise<number[]> {
-    const rules = await chrome.declarativeNetRequest.getDynamicRules();
-    return rules.map(rule => rule.id);
   }
 
   private async toggleFocusMode() {
@@ -295,7 +300,7 @@ class BackgroundService {
       // Disable current mode
       currentActive.isActive = false;
       this.currentFocusMode = null;
-      await this.updateBlockingRules();
+      await this.clearAllBlockingRules();
       
       chrome.notifications.create({
         type: 'basic',
@@ -309,7 +314,7 @@ class BackgroundService {
       if (firstMode) {
         firstMode.isActive = true;
         this.currentFocusMode = firstMode;
-        await this.updateBlockingRules();
+        await this.clearAllBlockingRules(); // Keep rules cleared, use manual checking
         
         chrome.notifications.create({
           type: 'basic',
@@ -323,68 +328,70 @@ class BackgroundService {
     await StorageManager.setFocusModes(focusModes);
   }
 
-  private async startPomodoro() {
-    try {
-      logger.info('Pomodoro', 'Starting Pomodoro session...');
+  // private async startPomodoro() {
+  //   try {
+  //     logger.info('Pomodoro', 'Starting Pomodoro session...');
       
-      const settings = await StorageManager.getSettings();
-      const sessionId = generateId();
+  //     const settings = await StorageManager.getSettings();
+  //     const sessionId = generateId();
       
-      // Create pomodoro session
-      const sessions = await StorageManager.getPomodoroSessions();
-      sessions.push({
-        id: sessionId,
-        type: 'focus',
-        duration: settings.pomodoro.focusMinutes,
-        startTime: new Date().toISOString(),
-        completed: false
-      });
-      await StorageManager.setPomodoroSessions(sessions);
+  //     // Create pomodoro session
+  //     const sessions = await StorageManager.getPomodoroSessions();
+  //     sessions.push({
+  //       id: sessionId,
+  //       type: 'focus',
+  //       duration: settings.pomodoro.focusMinutes,
+  //       startTime: new Date().toISOString(),
+  //       completed: false
+  //     });
+  //     await StorageManager.setPomodoroSessions(sessions);
 
-      // Set alarm for end of session
-      chrome.alarms.create('pomodoro-end', { 
-        delayInMinutes: settings.pomodoro.focusMinutes 
-      });
+  //     // Set alarm for end of session
+  //     chrome.alarms.create('pomodoro-end', { 
+  //       delayInMinutes: settings.pomodoro.focusMinutes 
+  //     });
 
-      chrome.notifications.create({
-        type: 'basic',
-        iconUrl: 'icons/icon48.png',
-        title: 'Pomodoro Started',
-        message: `Focus session for ${settings.pomodoro.focusMinutes} minutes has begun!`
-      });
+  //     chrome.notifications.create({
+  //       type: 'basic',
+  //       iconUrl: 'icons/icon48.png',
+  //       title: 'Pomodoro Started',
+  //       message: `Focus session for ${settings.pomodoro.focusMinutes} minutes has begun!`
+  //     });
       
-      logger.info('Pomodoro', 'Pomodoro session started successfully', {
-        sessionId,
-        duration: settings.pomodoro.focusMinutes
-      });
-    } catch (error) {
-      logger.error('Pomodoro', 'Failed to start Pomodoro', error);
-      throw error; // Re-throw to handle in message handler
-    }
-  }
+  //     logger.info('Pomodoro', 'Pomodoro session started successfully', {
+  //       sessionId,
+  //       duration: settings.pomodoro.focusMinutes
+  //     });
+      
+  //     return { success: true, sessionId };
+  //   } catch (error) {
+  //     logger.error('Pomodoro', 'Failed to start Pomodoro', error);
+  //     throw error;
+  //   }
+  // }
 
-  private async handlePomodoroEnd() {
-    const sessions = await StorageManager.getPomodoroSessions();
-    const lastSession = sessions[sessions.length - 1];
+  // private async handlePomodoroEnd() {
+  //   const sessions = await StorageManager.getPomodoroSessions();
+  //   const lastSession = sessions[sessions.length - 1];
     
-    if (lastSession && !lastSession.completed) {
-      lastSession.completed = true;
-      lastSession.endTime = new Date().toISOString();
-      await StorageManager.setPomodoroSessions(sessions);
+  //   if (lastSession && !lastSession.completed) {
+  //     lastSession.completed = true;
+  //     lastSession.endTime = new Date().toISOString();
+  //     await StorageManager.setPomodoroSessions(sessions);
 
-      const settings = await StorageManager.getSettings();
-      const isBreakTime = lastSession.type === 'focus';
+  //     const settings = await StorageManager.getSettings();
+  //     const isBreakTime = lastSession.type === 'focus';
       
-      if (isBreakTime) {
-        chrome.notifications.create({
-          type: 'basic',
-          iconUrl: 'icons/icon48.png',
-          title: 'Pomodoro Complete!',
-          message: `Great job! Time for a ${settings.pomodoro.breakMinutes} minute break.`
-        });
-      }
-    }
-  }
+  //     if (isBreakTime) {
+  //       chrome.notifications.create({
+  //         type: 'basic',
+  //         iconUrl: 'icons/icon48.png',
+  //         title: 'Pomodoro Complete!',
+  //         message: `Great job! Time for a ${settings.pomodoro.breakMinutes} minute break.`
+  //       });
+  //     }
+  //   }
+  // }
 
   private async handleFocusSessionEnd() {
     // Handle scheduled focus session end
@@ -399,7 +406,7 @@ class BackgroundService {
     if (mode && mode.schedule?.enabled) {
       mode.isActive = true;
       this.currentFocusMode = mode;
-      await this.updateBlockingRules();
+      await this.clearAllBlockingRules();
       await StorageManager.setFocusModes(focusModes);
       
       chrome.notifications.create({
@@ -423,26 +430,50 @@ class BackgroundService {
         case 'GET_CURRENT_TAB':
           sendResponse({ tab: this.activeTab });
           break;
+
+        case 'GET_CURRENT_SITE_CATEGORY':
+          const domain = message.domain;
+          const categories = await StorageManager.getSiteCategories();
+          const category = categories.find(cat => 
+            cat.domains.some(d => domain.includes(d) || d.includes(domain))
+          );
+          sendResponse({ category: category?.name || 'Uncategorized' });
+          break;
+
+        case 'SET_SITE_CATEGORY':
+          await this.setSiteCategory(message.domain, message.category);
+          sendResponse({ success: true });
+          break;
           
         case 'SET_FOCUS_MODE':
           this.currentFocusMode = message.focusMode;
-          await this.updateBlockingRules();
+          await this.clearAllBlockingRules();
           sendResponse({ success: true });
           break;
           
         case 'ALLOW_SITE_TEMPORARILY':
-          await this.allowSiteTemporarily(message.domain);
+          const minutes = message.minutes || 5;
+          await this.allowSiteTemporarily(message.domain, message.tabId, minutes);
           sendResponse({ success: true, allowed: true });
           break;
           
-        case 'START_POMODORO':
-          await this.startPomodoro();
-          sendResponse({ success: true });
-          break;
+        // case 'START_POMODORO':
+        //   const result = await this.startPomodoro();
+        //   sendResponse(result);
+        //   break;
           
         case 'LOG_INTENTIONAL_ACCESS':
           const { url, reason, timestamp } = message.data || {};
           logger.info('IntentionalAccess', 'User proceeded with intention', { url, reason, timestamp });
+          
+          // If it's a break, allow temporarily
+          if (reason && reason.toLowerCase().includes('break')) {
+            const domain = getDomainFromUrl(url);
+            if (domain) {
+              await this.allowSiteTemporarily(domain, message.tabId, 5);
+            }
+          }
+          
           sendResponse({ success: true });
           break;
           
@@ -477,25 +508,63 @@ class BackgroundService {
     }
   }
 
-  private async allowSiteTemporarily(domain: string) {
+  private async setSiteCategory(domain: string, categoryName: string) {
+    const categories = await StorageManager.getSiteCategories();
+    
+    // Remove domain from all categories
+    categories.forEach(cat => {
+      cat.domains = cat.domains.filter(d => !d.includes(domain) && !domain.includes(d));
+    });
+    
+    // Add to new category
+    const targetCategory = categories.find(cat => cat.name === categoryName);
+    if (targetCategory) {
+      targetCategory.domains.push(domain);
+    } else {
+      // Create new category if it doesn't exist
+      categories.push({
+        id: generateId(),
+        name: categoryName,
+        domains: [domain],
+        color: '#' + Math.floor(Math.random()*16777215).toString(16), // Random color
+        isProductive: categoryName.toLowerCase().includes('work') || categoryName.toLowerCase().includes('productive')
+      });
+    }
+    
+    await StorageManager.setSiteCategories(categories);
+    logger.info('SiteCategory', 'Updated site category', { domain, category: categoryName });
+  }
+
+  private async allowSiteTemporarily(domain: string, tabId: number | undefined, minutes: number = 5) {
     try {
-      logger.info('TemporaryAllow', 'Allowing site temporarily', { domain });
+      logger.info('TemporaryAllow', 'Allowing site temporarily', { domain, minutes });
+      
+      // Clear the redirected flag for this tab
+      if (tabId) {
+        this.redirectedTabs.delete(tabId);
+      }
       
       // Add to temporary allow list
-      const expiryTime = Date.now() + (5 * 60 * 1000); // 5 minutes from now
+      const expiryTime = Date.now() + (minutes * 60 * 1000);
       this.temporarilyAllowedDomains.set(domain, expiryTime);
       
-      // Set alarm to clean up after 5 minutes
-      chrome.alarms.create(`remove-temp-allow-${domain}`, { delayInMinutes: 5 });
+      // Set alarm to clean up after specified minutes
+      chrome.alarms.create(`remove-temp-allow-${domain}`, { delayInMinutes: minutes });
       
       logger.info('TemporaryAllow', 'Site allowed temporarily until', { 
         domain, 
+        minutes,
         expiryTime: new Date(expiryTime).toISOString() 
       });
     } catch (error) {
       logger.error('TemporaryAllow', 'Failed to allow site temporarily', error);
       throw error;
     }
+  }
+
+  private removeTempAllow(domain: string) {
+    this.temporarilyAllowedDomains.delete(domain);
+    logger.info('TemporaryAllow', 'Removed temporary allow', { domain });
   }
 
   private isTemporarilyAllowed(domain: string): boolean {

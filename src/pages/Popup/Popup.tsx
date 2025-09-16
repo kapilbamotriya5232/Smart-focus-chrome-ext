@@ -2,47 +2,89 @@ import React, { useState, useEffect } from 'react';
 import Button from '../../components/Button';
 import Toggle from '../../components/Toggle';
 import { StorageManager } from '../../utils/storage';
-import { formatDuration } from '../../utils/helpers';
-import type { FocusMode, Settings, PomodoroSession } from '../../types';
+import { formatDuration, getDomainFromUrl } from '../../utils/helpers';
+import type { FocusMode } from '../../types';
+// import type { PomodoroSession } from '../../types';
 
 const Popup: React.FC = () => {
   const [focusModes, setFocusModes] = useState<FocusMode[]>([]);
-  const [settings, setSettings] = useState<Settings | null>(null);
+  // const [settings, setSettings] = useState<Settings | null>(null);
   const [todayTime, setTodayTime] = useState<Record<string, number>>({});
   const [isLoading, setIsLoading] = useState(true);
-  const [currentPomodoro, setCurrentPomodoro] = useState<PomodoroSession | null>(null);
-  const [pomodoroTimeLeft, setPomodoroTimeLeft] = useState<number>(0);
+  // const [currentPomodoro, setCurrentPomodoro] = useState<PomodoroSession | null>(null);
+  // const [pomodoroTimeLeft, setPomodoroTimeLeft] = useState<number>(0);
+  const [currentDomain, setCurrentDomain] = useState<string>('');
+  const [currentCategory, setCurrentCategory] = useState<string>('Uncategorized');
+  const [showCategoryModal, setShowCategoryModal] = useState(false);
+  const [newCategory, setNewCategory] = useState('');
+  // const [pomodoroStarting, setPomodoroStarting] = useState(false);
+
+  const categories = [
+    'Work',
+    'Education',
+    'Entertainment',
+    'Social Media',
+    'News',
+    'Shopping',
+    'Productivity',
+    'Other'
+  ];
 
   useEffect(() => {
     loadData();
+    getCurrentTabInfo();
     
     // Set up real-time updates
     const intervalId = setInterval(() => {
       loadData(); // Reload data every second for real-time updates
-      checkPomodoroStatus();
+      // checkPomodoroStatus();
     }, 1000);
 
     return () => clearInterval(intervalId);
   }, []);
 
+  const getCurrentTabInfo = async () => {
+    try {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      if (tab?.url) {
+        const domain = getDomainFromUrl(tab.url);
+        if (domain && !domain.startsWith('chrome')) {
+          setCurrentDomain(domain);
+          
+          // Get current site category
+          chrome.runtime.sendMessage({
+            type: 'GET_CURRENT_SITE_CATEGORY',
+            domain: domain
+          }, (response) => {
+            if (response?.category) {
+              setCurrentCategory(response.category);
+            }
+          });
+        }
+      }
+    } catch (error) {
+      console.error('Error getting current tab info:', error);
+    }
+  };
+
   const loadData = async () => {
     try {
-      const [modes, appSettings, siteLog, sessions] = await Promise.all([
+      const [modes, siteLog] = await Promise.all([
         StorageManager.getFocusModes(),
-        StorageManager.getSettings(),
+        // StorageManager.getSettings(),
         StorageManager.getSiteLog(),
-        StorageManager.getPomodoroSessions()
+        // StorageManager.getPomodoroSessions()
       ]);
 
       setFocusModes(modes);
-      setSettings(appSettings);
+      // setSettings(appSettings);
 
       const today = new Date().toISOString().split('T')[0];
       setTodayTime(siteLog[today] || {});
       
       // Check for active Pomodoro session
-      const activeSession = sessions.find(s => !s.completed);
-      setCurrentPomodoro(activeSession || null);
+      // const activeSession = sessions.find(s => !s.completed);
+      // setCurrentPomodoro(activeSession || null);
     } catch (error) {
       console.error('Error loading popup data:', error);
     } finally {
@@ -50,28 +92,30 @@ const Popup: React.FC = () => {
     }
   };
 
-  const checkPomodoroStatus = async () => {
-    if (currentPomodoro && !currentPomodoro.completed) {
-      const startTime = new Date(currentPomodoro.startTime).getTime();
-      const elapsed = Date.now() - startTime;
-      const totalDuration = currentPomodoro.duration * 60 * 1000; // Convert minutes to milliseconds
-      const remaining = Math.max(0, totalDuration - elapsed);
+  // const checkPomodoroStatus = async () => {
+  //   if (currentPomodoro && !currentPomodoro.completed) {
+  //     const startTime = new Date(currentPomodoro.startTime).getTime();
+  //     const elapsed = Date.now() - startTime;
+  //     const totalDuration = currentPomodoro.duration * 60 * 1000; // Convert minutes to milliseconds
+  //     const remaining = Math.max(0, totalDuration - elapsed);
       
-      setPomodoroTimeLeft(Math.floor(remaining / 1000)); // Convert to seconds
+  //     setPomodoroTimeLeft(Math.floor(remaining / 1000)); // Convert to seconds
       
-      // Check if Pomodoro has ended
-      if (remaining === 0) {
-        setCurrentPomodoro(null);
-        setPomodoroTimeLeft(0);
-      }
-    }
-  };
+  //     // Check if Pomodoro has ended
+  //     if (remaining === 0) {
+  //       setCurrentPomodoro(null);
+  //       setPomodoroTimeLeft(0);
+  //     }
+  //   }
+  // };
 
-  const formatPomodoroTime = (seconds: number): string => {
-    const minutes = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-  };
+
+  // const formatPomodoroTime = (seconds: number): string => {
+  //   const minutes = Math.floor(seconds / 60);
+  //   const secs = seconds % 60;
+  //   return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
+  // };
+
 
   const toggleFocusMode = async (modeId: string) => {
     const updatedModes = focusModes.map(mode => ({
@@ -85,28 +129,54 @@ const Popup: React.FC = () => {
     // Notify background script
     chrome.runtime.sendMessage({
       type: 'SET_FOCUS_MODE',
-      focusMode: updatedModes.find(m => m.isActive) || null
+      focusMode: activeFocusMode || null
     });
   };
 
-  const startPomodoro = async () => {
-    try {
-      // Send message and wait for response before closing
-      chrome.runtime.sendMessage({ type: 'START_POMODORO' }, (response) => {
-        if (response?.success) {
-          console.log('Pomodoro started successfully');
-          // Close popup after successful start
-          setTimeout(() => {
-            window.close();
-          }, 100);
-        } else {
-          console.error('Failed to start Pomodoro:', response?.error);
-          // You could show an error message to the user here
-        }
-      });
-    } catch (error) {
-      console.error('Error starting Pomodoro:', error);
-    }
+  // const startPomodoro = async () => {
+  //   if (pomodoroStarting) return; // Prevent double clicks
+    
+  //   setPomodoroStarting(true);
+    
+  //   try {
+  //     // Send message and wait for response
+  //     const response = await new Promise<any>((resolve) => {
+  //       chrome.runtime.sendMessage({ type: 'START_POMODORO' }, (response) => {
+  //         resolve(response);
+  //       });
+  //     });
+
+  //     if (response?.success) {
+  //       console.log('Pomodoro started successfully');
+  //       // Reload data to show the new session
+  //       await loadData();
+  //       // Keep popup open to show the timer
+  //     } else {
+  //       console.error('Failed to start Pomodoro:', response?.error);
+  //       alert('Failed to start Pomodoro. Please try again.');
+  //     }
+  //   } catch (error) {
+  //     console.error('Error starting Pomodoro:', error);
+  //     alert('Error starting Pomodoro. Please try again.');
+  //   } finally {
+  //     setPomodoroStarting(false);
+  //   }
+  // };
+
+  const handleCategoryChange = async (category: string) => {
+    if (!currentDomain || currentDomain.startsWith('chrome')) return;
+    
+    chrome.runtime.sendMessage({
+      type: 'SET_SITE_CATEGORY',
+      domain: currentDomain,
+      category: category
+    }, (response) => {
+      if (response?.success) {
+        setCurrentCategory(category);
+        setShowCategoryModal(false);
+        setNewCategory('');
+      }
+    });
   };
 
   const openOptions = () => {
@@ -151,7 +221,60 @@ const Popup: React.FC = () => {
         </p>
       </div>
 
-      {/* Pomodoro Timer Display */}
+      {/* Current Site Category */}
+      {currentDomain && !currentDomain.startsWith('chrome') && (
+        <div className="p-3 bg-gray-50 border-b border-gray-200">
+          <div className="flex items-center justify-between">
+            <div className="flex-1 min-w-0 mr-2">
+              <p className="text-xs text-gray-500">Current Site</p>
+              <p className="text-sm font-medium text-gray-900 truncate" title={currentDomain}>
+                {currentDomain.length > 20 ? currentDomain.substring(0, 20) + '...' : currentDomain}
+              </p>
+            </div>
+            <button
+              onClick={() => setShowCategoryModal(!showCategoryModal)}
+              className="ml-2 px-3 py-1 text-xs bg-white border border-gray-300 rounded-md hover:bg-gray-50 transition-colors"
+            >
+              {currentCategory} ▼
+            </button>
+          </div>
+          {showCategoryModal && (
+            <div className="mt-2 p-2 bg-white border border-gray-200 rounded-md shadow-lg">
+              <p className="text-xs font-medium text-gray-700 mb-2">Select Category:</p>
+              <div className="space-y-1">
+                {categories.map((cat) => (
+                  <button
+                    key={cat}
+                    onClick={() => handleCategoryChange(cat)}
+                    className={`w-full text-left px-2 py-1 text-sm rounded hover:bg-gray-100 ${
+                      currentCategory === cat ? 'bg-primary-100 text-primary-700' : 'text-gray-700'
+                    }`}
+                  >
+                    {cat}
+                  </button>
+                ))}
+                <div className="pt-1 border-t border-gray-200">
+                  <input
+                    type="text"
+                    placeholder="Custom category..."
+                    value={newCategory}
+                    onChange={(e) => setNewCategory(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && newCategory.trim()) {
+                        handleCategoryChange(newCategory.trim());
+                      }
+                    }}
+                    className="w-full px-2 py-1 text-sm border border-gray-300 rounded"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+
+      {/* Pomodoro Timer Display - Commented Out
       {currentPomodoro && pomodoroTimeLeft > 0 && (
         <div className="bg-orange-50 border-b border-orange-200 p-4">
           <div className="flex items-center justify-between">
@@ -171,7 +294,7 @@ const Popup: React.FC = () => {
             </div>
           </div>
         </div>
-      )}
+      )} */}
 
       {/* Focus Mode Status */}
       <div className="p-4 border-b border-gray-200">
@@ -210,16 +333,16 @@ const Popup: React.FC = () => {
       {/* Quick Actions */}
       <div className="p-4 border-b border-gray-200">
         <h3 className="text-sm font-medium text-gray-900 mb-3">Quick Actions</h3>
-        <div className="grid grid-cols-2 gap-2">
-          <Button
+        <div className="grid grid-cols-1 gap-2">
+          {/* <Button
             variant="primary"
             size="sm"
             onClick={startPomodoro}
             className="text-xs"
-            disabled={currentPomodoro !== null}
+            disabled={currentPomodoro !== null || pomodoroStarting}
           >
-            {currentPomodoro ? '⏸ Pomodoro Active' : '🍅 Start Pomodoro'}
-          </Button>
+            {pomodoroStarting ? '⏳ Starting...' : currentPomodoro ? '⏸ Active' : '🍅 Pomodoro'}
+          </Button> */}
           <Button
             variant="secondary"
             size="sm"
@@ -256,7 +379,7 @@ const Popup: React.FC = () => {
       </div>
 
       {/* Footer */}
-      <div className="bg-gray-50 px-4 py-3 flex justify-between items-center">
+      <div className="bg-gray-50 px-4 py-3">
         <Button
           variant="ghost"
           size="sm"
@@ -265,11 +388,6 @@ const Popup: React.FC = () => {
         >
           ⚙️ Settings
         </Button>
-        <div className="text-xs text-gray-500">
-          {settings?.productivityTarget && (
-            <>Goal: {settings.productivityTarget}h</>
-          )}
-        </div>
       </div>
     </div>
   );

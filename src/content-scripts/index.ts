@@ -23,9 +23,14 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   return true; // Keep message channel open for async response
 });
 
+// Helper function to normalize domain (remove www.)
+function normalizeDomain(hostname: string): string {
+  return hostname.replace(/^www\./, '');
+}
+
 // Track time spent on current domain
 let startTime = Date.now();
-let currentDomain = window.location.hostname;
+let currentDomain = normalizeDomain(window.location.hostname);
 
 // Send time tracking data when leaving page
 window.addEventListener('beforeunload', () => {
@@ -49,6 +54,6 @@ setInterval(() => {
   if (window.location.href !== lastUrl) {
     lastUrl = window.location.href;
     startTime = Date.now();
-    currentDomain = window.location.hostname;
+    currentDomain = normalizeDomain(window.location.hostname);
   }
 }, 1000);

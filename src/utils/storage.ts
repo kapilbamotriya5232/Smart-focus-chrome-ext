@@ -91,10 +91,17 @@ export class StorageManager {
   static async getSiteCategories(): Promise<SiteCategory[]> {
     const defaultCategories: SiteCategory[] = [
       {
-        id: 'productive',
-        name: 'Productive',
+        id: 'work',
+        name: 'Work',
         color: '#22c55e',
-        domains: ['github.com', 'stackoverflow.com', 'docs.google.com'],
+        domains: ['github.com', 'stackoverflow.com', 'docs.google.com', 'gitlab.com'],
+        isProductive: true,
+      },
+      {
+        id: 'education',
+        name: 'Education',
+        color: '#3b82f6',
+        domains: ['coursera.org', 'udemy.com', 'khan.org', 'edx.org'],
         isProductive: true,
       },
       {
@@ -109,6 +116,20 @@ export class StorageManager {
         name: 'Entertainment',
         color: '#ef4444',
         domains: ['youtube.com', 'netflix.com', 'twitch.tv', 'reddit.com'],
+        isProductive: false,
+      },
+      {
+        id: 'shopping',
+        name: 'Shopping',
+        color: '#8b5cf6',
+        domains: ['amazon.com', 'ebay.com', 'aliexpress.com'],
+        isProductive: false,
+      },
+      {
+        id: 'news',
+        name: 'News',
+        color: '#06b6d4',
+        domains: ['cnn.com', 'bbc.com', 'reuters.com'],
         isProductive: false,
       },
     ];
